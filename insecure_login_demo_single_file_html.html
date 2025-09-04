@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Na Access Free — Intentionally Insecure Login</title>
+  <style>
+    /* Minimal styling for visibility; security anti-patterns are in the markup & JS */
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; }
+    .banner { background: #ef4444; color: #111827; padding: 12px 16px; font-weight: 700; }
+    .wrap { max-width: 520px; margin: 48px auto; padding: 24px; background: #111827; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    p { margin: 0 0 16px; line-height: 1.5; color: #94a3b8; }
+    label { display: block; margin: 14px 0 6px; color: #cbd5e1; }
+    input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: #0b1220; color: #e2e8f0; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+    .row label { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: .95rem; }
+    button { margin-top: 18px; width: 100%; padding: 12px 14px; border-radius: 12px; border: none; background: #22d3ee; color: #0f172a; font-weight: 800; cursor: pointer; }
+    .note { font-size: .85rem; margin-top: 16px; color: #fca5a5; }
+    .leak { margin-top: 18px; padding: 12px; border-radius: 10px; background: #1f2937; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; overflow: auto; }
+    .bad { color: #f87171; font-weight: 700; }
+    .small { font-size: .85rem; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="banner">⚠️ This page is intentionally <u>insecure</u>. Do not use real credentials.</div>
+
+  <div class="wrap">
+    <h1>Na Access Free — Unsecure Login</h1>
+    <p class="small">This demonstrates multiple anti-patterns: sending credentials in the URL (GET over HTTP), storing raw passwords in <code>localStorage</code>, logging secrets to the console, and echoing them back into the page.</p>
+
+    <!--
+      INSECURE PATTERN #1: The form submits over plain HTTP (not HTTPS) and uses GET, placing credentials in the URL
+      INSECURE PATTERN #2: autocomplete left on, which can leak credentials on shared machines
+      INSECURE PATTERN #3: No CSRF token, no rate limiting, no validation
+    -->
+    <form id="loginForm" action="http://example.com/login" method="GET" autocomplete="on">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" placeholder="jane_doe" required>
+
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" placeholder="••••••••" required>
+
+      <div class="row">
+        <label>
+          <input id="remember" type="checkbox" checked>
+          Remember me (stores <span class="bad">plain text</span> password)
+        </label>
+        <a href="#" id="show" class="small">Show typed password</a>
+      </div>
+
+      <button type="submit">Sign In (UNSAFE)</button>
+      <div class="note">On submit, your username and password will be appended to the URL and also saved to this browser's <code>localStorage</code> in plain text.</div>
+    </form>
+
+    <div class="leak" id="leakBox" hidden>
+      <div><strong>Leaked credentials (intentionally):</strong></div>
+      <div id="leakText"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const f = document.getElementById('loginForm');
+      const u = document.getElementById('username');
+      const p = document.getElementById('password');
+      const r = document.getElementById('remember');
+      const show = document.getElementById('show');
+      const leakBox = document.getElementById('leakBox');
+      const leakText = document.getElementById('leakText');
+
+      // INSECURE PATTERN #4: Reveal password content on click
+      show.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (p.type === 'password') {
+          p.type = 'text';
+          show.textContent = 'Hide typed password';
+        } else {
+          p.type = 'password';
+          show.textContent = 'Show typed password';
+        }
+      });
+
+      // Pre-fill from localStorage (also insecure)
+      try {
+        const saved = JSON.parse(localStorage.getItem('insecure_demo_creds') || 'null');
+        if (saved) {
+          u.value = saved.username || '';
+          p.value = saved.password || '';
+          r.checked = !!saved.remember;
+        }
+      } catch (_) {}
+
+      f.addEventListener('submit', function (e) {
+        // Prevent actual navigation so you can see the problems without leaving the page
+        e.preventDefault();
+
+        const creds = { username: u.value, password: p.value, remember: r.checked, ts: new Date().toISOString() };
+
+        // INSECURE PATTERN #5: Log secrets to the console
+        console.warn('[INSECURE DEMO] Logging raw credentials:', creds);
+
+        // INSECURE PATTERN #6: Store raw password in localStorage when "remember" is checked
+        try {
+          if (r.checked) {
+            localStorage.setItem('insecure_demo_creds', JSON.stringify(creds));
+          } else {
+            localStorage.removeItem('insecure_demo_creds');
+          }
+        } catch (err) {
+          console.warn('localStorage error (still an issue to handle properly):', err);
+        }
+
+        // INSECURE PATTERN #7: Reflect credentials back into the page (XSS-like leakage surface)
+        leakText.textContent = `username=${creds.username} & password=${creds.password}`;
+        leakBox.hidden = false;
+
+        // INSECURE PATTERN #8: Simulate a GET over HTTP by building a query string
+        const query = new URLSearchParams({ username: creds.username, password: creds.password }).toString();
+        const insecureUrl = `http://example.com/login?${query}`;
+        console.warn('[INSECURE DEMO] Would have navigated to:', insecureUrl);
+        alert('This demo avoided navigating, but your credentials were just logged, stored, and displayed. This is intentionally insecure.');
+      });
+    })();
+  </script>
+</body>
+</html>
